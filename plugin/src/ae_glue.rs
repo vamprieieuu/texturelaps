@@ -329,8 +329,7 @@ impl AdobePluginInstance for Sequence {
                             // before changing only the alpha samples.
                             output.copy_from(&input, None, None)?;
                             let mut alpha = to_alpha_frame(&input, layout, w, h)?;
-                            let frame_time = plugin.in_data.current_time().max(0);
-                            let frame = frame_time.min(i32::MAX as i64) as i32;
+                            let frame = plugin.in_data.current_time().max(0);
                             let status = unsafe {
                                 texturelabs_distressor_render_alpha(
                                     alpha.as_mut_ptr(),
