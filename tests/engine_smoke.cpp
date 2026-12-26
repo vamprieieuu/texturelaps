@@ -111,7 +111,7 @@ int main() {
     tintOnlyA[32]=0.0f;
     auto tintAResult=rgbaOriginal;
     assert(texturelabs_retratone_render_rgba(tintAResult.data(),w,h,tintOnlyA.data(),23)==1);
-    assert(tintResult!=tintAResult, "Tint mode must respect A/B/C/D enable toggles");
+    assert((tintResult!=tintAResult) && "Tint mode must respect A/B/C/D enable toggles");
 
     std::cout << "TextureLaps full-colour Distressor and Retratone tests passed.\n";
     return 0;
