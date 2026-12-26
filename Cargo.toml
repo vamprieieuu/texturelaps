@@ -1,0 +1,14 @@
+[workspace]
+members = ["plugin"]
+resolver = "2"
+
+[workspace.dependencies]
+image = { version = "0.25", default-features = false, features = ["webp"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+debug = false
+strip = "symbols"
+panic = "unwind"

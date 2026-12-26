@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.20)
+project(TexturelabsDistressorNativeTests LANGUAGES CXX)
+
+include(CTest)
+add_library(distressor_engine SHARED plugin/native/distressor_engine.cpp)
+target_include_directories(distressor_engine PUBLIC plugin/native)
+target_compile_features(distressor_engine PUBLIC cxx_std_17)
+
+add_executable(distressor_engine_smoke tests/engine_smoke.cpp)
+target_link_libraries(distressor_engine_smoke PRIVATE distressor_engine)
+target_compile_features(distressor_engine_smoke PRIVATE cxx_std_17)
+
+foreach(target distressor_engine distressor_engine_smoke)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /WX)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+endforeach()
+if(MSVC)
+    target_compile_options(distressor_engine_smoke PRIVATE /U NDEBUG)
+else()
+    target_compile_options(distressor_engine_smoke PRIVATE -UNDEBUG)
+endif()
+
+add_test(NAME distressor_engine_smoke COMMAND distressor_engine_smoke)

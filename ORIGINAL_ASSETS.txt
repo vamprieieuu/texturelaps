@@ -1,0 +1,1 @@
+The untouched original Distressor v1.0.7.zip is a separate source archive. It retains all 19 PSD files in the original patterns folder. This build package embeds only the 31 compact runtime WebP resources; source PSDs are not needed by the compiled AEX.

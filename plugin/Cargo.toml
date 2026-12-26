@@ -1,0 +1,19 @@
+[package]
+name = "texturelabs-distressor-ae"
+version = "0.1.0"
+edition = "2021"
+description = "Native After Effects port of Texturelabs Distressor"
+license = "UNLICENSED"
+publish = false
+build = "build.rs"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+after-effects = { git = "https://github.com/virtualritz/after-effects", rev = "0e0b197" }
+image.workspace = true
+
+[build-dependencies]
+pipl = { git = "https://github.com/virtualritz/after-effects", rev = "0e0b197" }
+cc = "1"
