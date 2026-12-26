@@ -370,3 +370,237 @@ extern "C" int texturelabs_distressor_render_alpha(float* alpha, int width, int 
         return 0;
     }
 }
+
+namespace {
+inline float tl_clamp(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
+inline float tl_lerp(float a, float b, float t) noexcept { return a + (b-a)*t; }
+inline float tl_fract(float x) noexcept { return x - std::floor(x); }
+inline std::uint32_t tl_hash(int x, int y, int seed) noexcept {
+    std::uint32_t n = static_cast<std::uint32_t>(x) * 0x1f123bb5u;
+    n ^= static_cast<std::uint32_t>(y) * 0x5f356495u;
+    n ^= static_cast<std::uint32_t>(seed) * 0x6c8e9cf5u;
+    n ^= n >> 16; n *= 0x7feb352du; n ^= n >> 15; n *= 0x846ca68bu; n ^= n >> 16;
+    return n;
+}
+inline float tl_noise(int x, int y, int seed) noexcept {
+    return static_cast<float>(tl_hash(x,y,seed) & 0x00ffffffu) / 16777215.0f;
+}
+struct TLColor { float r,g,b; };
+TLColor tl_mix(TLColor a, TLColor b, float t) noexcept {
+    return {tl_lerp(a.r,b.r,t),tl_lerp(a.g,b.g,t),tl_lerp(a.b,b.b,t)};
+}
+float tl_luma(TLColor c) noexcept { return c.r*0.2126f+c.g*0.7152f+c.b*0.0722f; }
+
+float tl_pattern_test(int style, float x, float y, float coverage, float cell,
+                      float angle_deg, float roughness, int seed, int plate) noexcept {
+    coverage = tl_clamp(coverage);
+    if (style == 11 || style == 12) return coverage;
+    const float angle = angle_deg * 0.01745329251994329577f;
+    const float cs=std::cos(angle), sn=std::sin(angle);
+    const float rx=(x*cs-y*sn)/cell;
+    const float ry=(x*sn+y*cs)/cell;
+    const float jitter=(roughness/100.0f)*0.32f;
+    const float jx=(tl_noise(static_cast<int>(std::floor(rx)),static_cast<int>(std::floor(ry)),seed+plate*37)-0.5f)*jitter;
+    const float jy=(tl_noise(static_cast<int>(std::floor(rx))+17,static_cast<int>(std::floor(ry))-29,seed+plate*59)-0.5f)*jitter;
+    const float fx=tl_fract(rx+jx), fy=tl_fract(ry+jy);
+    const float dx=std::min(fx,1.0f-fx), dy=std::min(fy,1.0f-fy);
+    const float dot_dist=std::sqrt((fx-0.5f)*(fx-0.5f)+(fy-0.5f)*(fy-0.5f));
+    const float radius=0.5f*std::sqrt(coverage);
+    const float line_width=std::max(0.025f,coverage*0.92f);
+    bool on=false;
+    switch(style) {
+      case 0: case 1: case 2: case 9: case 10: {
+        float shape=dot_dist;
+        if (style==9 || style==10) {
+          const float cx=x*0.007f, cy=y*0.007f;
+          const float phase=std::atan2(cy,cx)*3.0f;
+          shape=std::fabs(tl_fract(dot_dist+phase*0.08f)-0.5f);
+        }
+        on=shape<radius;
+        if(style==2 || style==10) on=!on;
+        break;
+      }
+      case 3: on=dy < line_width*0.5f; break;
+      case 4: on=dy < line_width*0.5f && tl_noise(static_cast<int>(rx*7),static_cast<int>(ry*7),seed+plate)>0.22f; break;
+      case 5: on=(dy < line_width*0.5f) || (dx < line_width*0.5f); break;
+      case 6: on=std::fabs(std::sin((ry+0.5f*std::sin(rx*0.8f))*6.2831853f)) < line_width; break;
+      case 7: on=std::fabs(std::sin((ry+0.5f*std::sin(rx*0.8f))*6.2831853f)) < line_width && tl_noise(static_cast<int>(rx*5),static_cast<int>(ry*5),seed+plate)>0.24f; break;
+      case 8: on=std::fabs(std::sin((ry+0.5f*std::sin(rx*0.8f))*6.2831853f)) < line_width || std::fabs(std::sin((rx+0.5f*std::sin(ry*0.8f))*6.2831853f)) < line_width; break;
+      default: on=dot_dist<radius; break;
+    }
+    return on ? 1.0f : 0.0f;
+}
+} // namespace
+
+extern "C" int texturelabs_distressor_render_rgba(float* rgba, int width, int height,
+                                                    const float* params, int frame_index) {
+    try {
+        if (!rgba || !params || width<=0 || height<=0) return 0;
+        const std::size_t count=static_cast<std::size_t>(width)*static_cast<std::size_t>(height);
+        if (count>10u*1024u*1024u || count>std::numeric_limits<std::size_t>::max()/4u) return 0;
+        std::vector<float> alpha(count);
+        for(std::size_t i=0;i<count;++i) alpha[i]=tl_clamp(rgba[i*4u+3u]);
+        if(!texturelabs_distressor_render_alpha(alpha.data(),width,height,params,frame_index)) return 0;
+
+        // Apply the PSD-derived print pattern to RGB as an ink/paper texture,
+        // independently from the distressed alpha silhouette.
+        const int style=std::clamp(static_cast<int>(std::lround(params[0])),0,13);
+        const float scale=std::clamp(params[1],25.0f,300.0f);
+        const float shape=tl_clamp(params[3]/100.0f);
+        const float inner=tl_clamp(params[5]/100.0f);
+        const float fade=tl_clamp(params[7]/100.0f);
+        const int seed=std::clamp(static_cast<int>(std::lround(params[9])),0,25);
+        const std::array<int,14> outerIds{{6,21,25,22,16,1,18,27,12,23,11,3,30,9}};
+        const std::array<int,14> innerIds{{7,20,26,22,15,0,17,28,13,24,10,2,29,9}};
+        const Texture* outer=nullptr; const Texture* innerTex=nullptr; const Texture* fadeTex=nullptr;
+        {
+            std::lock_guard<std::mutex> lock(g_patterns_mutex);
+            if(!g_patterns_ready) return 0;
+            outer=&g_patterns[static_cast<std::size_t>(outerIds[style])];
+            innerTex=&g_patterns[static_cast<std::size_t>(innerIds[style])];
+            constexpr int fadeIds[5]={19,8,5,4,14};
+            fadeTex=&g_patterns[static_cast<std::size_t>(fadeIds[std::clamp(static_cast<int>(std::lround(params[8])),0,4)])];
+        }
+        if(!outer->valid()||!innerTex->valid()||!fadeTex->valid()) return 0;
+        const float uScale=static_cast<float>(outer->width)/(std::max(1.0f,static_cast<float>(width))*(scale/50.0f));
+        const float vScale=static_cast<float>(outer->height)/(std::max(1.0f,static_cast<float>(height))*(scale/50.0f));
+        const float iuScale=static_cast<float>(innerTex->width)/(std::max(1.0f,static_cast<float>(width))*(scale/50.0f));
+        const float ivScale=static_cast<float>(innerTex->height)/(std::max(1.0f,static_cast<float>(height))*(scale/50.0f));
+        const float fuScale=static_cast<float>(fadeTex->width)/(std::max(1.0f,static_cast<float>(width))*(scale/100.0f));
+        const float fvScale=static_cast<float>(fadeTex->height)/(std::max(1.0f,static_cast<float>(height))*(scale/100.0f));
+        const float strengthControl=(std::isfinite(params[10])?std::clamp(params[10],0.0f,100.0f):75.0f)/100.0f;
+        const float strength=std::clamp(0.08f+0.88f*strengthControl*(0.35f+0.65f*shape),0.0f,0.96f);
+        const float innerStrength=std::clamp(0.10f+0.52f*inner,0.0f,0.70f);
+        const float rot=(seed%9-4)*0.0015f;
+        for(int y=0;y<height;++y) for(int x=0;x<width;++x) {
+            const std::size_t i=static_cast<std::size_t>(y)*width+x;
+            const float a=alpha[i];
+            if(a<=1.0e-6f) { rgba[i*4u+3u]=a; continue; }
+            const std::size_t b=i*4u;
+            TLColor c{tl_clamp(rgba[b]),tl_clamp(rgba[b+1]),tl_clamp(rgba[b+2])};
+            const float lum=tl_luma(c);
+            const float u=(static_cast<float>(x)+static_cast<float>(y)*rot)*uScale+seed*17.0f;
+            const float v=(static_cast<float>(y)-static_cast<float>(x)*rot)*vScale+seed*29.0f;
+            const float paper=sample_texture(*outer,u,v);
+            const bool hard=(paper+lum)>=1.0f;
+            const TLColor darkInk{c.r*0.12f,c.g*0.10f,c.b*0.09f};
+            const TLColor paperLift{std::min(1.0f,c.r+(1.0f-c.r)*0.78f),std::min(1.0f,c.g+(1.0f-c.g)*0.78f),std::min(1.0f,c.b+(1.0f-c.b)*0.78f)};
+            const TLColor hardMix=hard?darkInk:paperLift;
+            c=tl_mix(c,hardMix,strength);
+            const float iu=static_cast<float>(x)*iuScale+seed*31.0f;
+            const float iv=static_cast<float>(y)*ivScale+seed*13.0f;
+            const float innerPattern=sample_texture(*innerTex,iu,iv);
+            const float edgeVariation=std::fabs(innerPattern-0.5f)*2.0f;
+            const TLColor innerInk{c.r*0.30f,c.g*0.27f,c.b*0.24f};
+            c=tl_mix(c,innerInk,innerStrength*edgeVariation);
+            if(fade>0.0f) {
+                const float f=sample_texture(*fadeTex,static_cast<float>(x)*fuScale+seed*11.0f,static_cast<float>(y)*fvScale+seed*7.0f);
+                const float fadeStrength=fade*0.22f*(1.0f-f);
+                c=tl_mix(c,TLColor{c.r*0.45f,c.g*0.43f,c.b*0.40f},fadeStrength);
+            }
+            rgba[b]=tl_clamp(c.r); rgba[b+1]=tl_clamp(c.g); rgba[b+2]=tl_clamp(c.b); rgba[b+3]=a;
+        }
+        for(std::size_t i=0;i<count;++i) rgba[i*4u+3u]=alpha[i];
+        return 1;
+    } catch (...) { return 0; }
+}
+
+extern "C" int texturelabs_retratone_render_rgba(float* rgba, int width, int height,
+                                                   const float* p, int frame_index) {
+    try {
+        if(!rgba||!p||width<=0||height<=0) return 0;
+        const std::size_t count=static_cast<std::size_t>(width)*static_cast<std::size_t>(height);
+        if(count>10u*1024u*1024u||count>std::numeric_limits<std::size_t>::max()/4u) return 0;
+        const int pattern=std::clamp(static_cast<int>(std::lround(p[0])),0,12);
+        const int angleIndex=std::clamp(static_cast<int>(std::lround(p[1])),0,5);
+        constexpr float angles[6]={0.0f,22.5f,30.0f,45.0f,60.0f,90.0f};
+        const float scale=std::clamp(p[2],25.0f,400.0f);
+        const float rough=std::clamp(p[3],0.0f,100.0f);
+        const float brightness=std::clamp(p[4],-50.0f,50.0f)/100.0f;
+        const int inkStyle=std::clamp(static_cast<int>(std::lround(p[5])),0,1);
+        const float fade=std::clamp(p[6],0.0f,100.0f)/100.0f;
+        const float multiply=std::clamp(p[7],0.0f,100.0f)/100.0f;
+        const float contrast=std::clamp(p[8],-50.0f,50.0f)/100.0f;
+        const int alphaMode=std::clamp(static_cast<int>(std::lround(p[9])),0,2);
+        const float rotation=std::clamp(p[10],-360.0f,360.0f);
+        const float dust=std::clamp(p[11],0.0f,100.0f)/100.0f;
+        const float drift=std::clamp(p[12],0.0f,100.0f)/100.0f;
+        const bool opaqueBase=p[13]>=0.5f;
+        const std::array<TLColor,4> inks{{{tl_clamp(p[14]),tl_clamp(p[15]),tl_clamp(p[16])},
+            {tl_clamp(p[17]),tl_clamp(p[18]),tl_clamp(p[19])},{tl_clamp(p[20]),tl_clamp(p[21]),tl_clamp(p[22])},
+            {tl_clamp(p[23]),tl_clamp(p[24]),tl_clamp(p[25])}}};
+        const TLColor bg{tl_clamp(p[26]),tl_clamp(p[27]),tl_clamp(p[28])};
+        std::array<bool,4> active{{p[29]>=0.5f,p[30]>=0.5f,p[31]>=0.5f,p[32]>=0.5f}};
+        std::array<float,4> tint{{std::clamp(p[33],0.0f,100.0f),std::clamp(p[34],0.0f,100.0f),
+            std::clamp(p[35],0.0f,100.0f),std::clamp(p[36],0.0f,100.0f)}};
+        if(!active[0]&&!active[1]&&!active[2]&&!active[3]) active[0]=true;
+        const float cell=std::clamp(scale/10.0f,2.0f,42.0f);
+        const float inkOpacity=0.22f+0.76f*multiply;
+        const float fadeOpacity=0.35f+0.65f*fade;
+        const float angle=angles[angleIndex]+rotation;
+        for(int y=0;y<height;++y) for(int x=0;x<width;++x) {
+            const std::size_t i=static_cast<std::size_t>(y)*width+x;
+            const std::size_t b=i*4u;
+            float a=tl_clamp(rgba[b+3]);
+            if(a<=1.0e-6f) {
+                if(opaqueBase) { rgba[b]=bg.r; rgba[b+1]=bg.g; rgba[b+2]=bg.b; rgba[b+3]=1.0f; }
+                continue;
+            }
+            TLColor src{tl_clamp(rgba[b]),tl_clamp(rgba[b+1]),tl_clamp(rgba[b+2])};
+            src.r=tl_clamp((src.r-0.5f)*(1.0f+contrast*1.8f)+0.5f+brightness);
+            src.g=tl_clamp((src.g-0.5f)*(1.0f+contrast*1.8f)+0.5f+brightness);
+            src.b=tl_clamp((src.b-0.5f)*(1.0f+contrast*1.8f)+0.5f+brightness);
+            const float lum=tl_clamp(tl_luma(src));
+            TLColor out=opaqueBase?bg:src;
+            if(inkStyle==1) {
+                // Four position stops map the background through D/C/B/A inks.
+                const float tone=1.0f-lum;
+                std::array<float,4> pos=tint;
+                for(int i=0;i<4;++i) pos[static_cast<std::size_t>(i)]/=100.0f;
+                // Keep source A/B/C/D ordering while sorting stops from dark to light.
+                const float tD=std::min(pos[3],0.999f);
+                const float tC=std::max(tD+0.001f,std::min(pos[2],0.999f));
+                const float tB=std::max(tC+0.001f,std::min(pos[1],0.999f));
+                const float tA=std::max(tB+0.001f,std::min(pos[0],0.999f));
+                TLColor target=bg;
+                if(tone<tD) target=tl_mix(bg,inks[3],tone/std::max(0.01f,tD));
+                else if(tone<tC) target=tl_mix(inks[3],inks[2],(tone-tD)/std::max(0.01f,tC-tD));
+                else if(tone<tB) target=tl_mix(inks[2],inks[1],(tone-tC)/std::max(0.01f,tB-tC));
+                else if(tone<tA) target=tl_mix(inks[1],inks[0],(tone-tB)/std::max(0.01f,tA-tB));
+                else target=inks[0];
+                const float screen=tl_pattern_test(pattern,static_cast<float>(x),static_cast<float>(y),tone,cell,angle,rough,frame_index,0);
+                out=tl_mix(out,target,tl_clamp(0.15f+0.85f*screen)*fadeOpacity);
+            } else {
+                // Color Match mode: four separations drive four individually angled ink plates.
+                const std::array<float,4> coverage{{1.0f-src.r,1.0f-src.g,1.0f-src.b,1.0f-std::max({src.r,src.g,src.b})}};
+                for(int plate=0;plate<4;++plate) {
+                    if(!active[static_cast<std::size_t>(plate)]) continue;
+                    const float driftX=drift*cell*static_cast<float>(plate*2-3);
+                    const float driftY=drift*cell*static_cast<float>((plate%2)*2-1);
+                    const float cov=tl_clamp(coverage[static_cast<std::size_t>(plate)]*(0.70f+0.30f*fade));
+                    const float screen=tl_pattern_test(pattern,static_cast<float>(x)+driftX,
+                        static_cast<float>(y)+driftY,cov,cell,angle+static_cast<float>(plate)*22.5f,
+                        rough,frame_index+plate*101,plate);
+                    float deposit=screen*inkOpacity*fadeOpacity;
+                    if(pattern==12) deposit=cov*inkOpacity;
+                    if(pattern==11) deposit=cov*inkOpacity*fadeOpacity;
+                    out=tl_mix(out,inks[static_cast<std::size_t>(plate)],tl_clamp(deposit));
+                }
+            }
+            if(dust>0.0f) {
+                const float n=tl_noise(x,y,frame_index+991);
+                const float scratch=tl_noise(x/3,y/2,frame_index+313);
+                const float hit=dust*0.38f*(n>0.985f-dust*0.065f?1.0f:0.0f);
+                const float streak=(scratch>0.992f-dust*0.04f)?dust*0.45f:0.0f;
+                out=tl_mix(out,bg,tl_clamp(hit+streak));
+            }
+            rgba[b]=tl_clamp(out.r); rgba[b+1]=tl_clamp(out.g); rgba[b+2]=tl_clamp(out.b);
+            if(alphaMode==1) {
+                const float coverage=std::max({1.0f-src.r,1.0f-src.g,1.0f-src.b});
+                a*=std::clamp(0.35f+0.65f*coverage,0.0f,1.0f);
+            }
+            rgba[b+3]=opaqueBase?1.0f:a;
+        }
+        return 1;
+    } catch (...) { return 0; }
+}
