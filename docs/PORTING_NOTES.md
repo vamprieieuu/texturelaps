@@ -114,3 +114,16 @@ The following fields are copied from the JavaScript style records. `outer` and `
 | Halftone | 9 | 9 | 40 | 200 | 50 | 50 | 26 | No | 0 |
 
 `innerLow` / `innerHigh`, the midpoint remaps, misfire flags and seed offsets are sourced from the JavaScript data table. The outer/inner resource indexes are matched to the named PSD pattern resource GUIDs recorded in `patterns_manifest.json`.
+
+
+## TextureLaps combined-engine update
+
+The single Effect Controls entry is displayed as **TextureLaps** under the **TextureLaps** category. Its groups are ordered Distressor first and Retratone second. The internal match name intentionally remains `Texturelabs Distressor` so existing Distressor projects continue to resolve to the same effect identity.
+
+Distressor now has a separate full-colour pass. The engine applies the selected PSD-derived outer/inner pattern channels as a visible print/ink texture to RGB and also retains its alpha-shape distress pass. `Texture Strength` adjusts the RGB texture contribution independently from Shape Distress. This addresses the earlier alpha-only output that looked almost unchanged on opaque footage.
+
+Retratone v1.0.5 is integrated as a second native renderer in the same AEX. It exposes dot, line, broken-line, cross-line, wave, fan-dot, solid-colour and smooth-colour modes; plate angles; four editable ink colours; CMYK-like plate coverage; Color Match/Tint mode; dust/scratches; and plate drift. Its group is below Distressor and is disabled by default.
+
+Both colour engines process unpremultiplied float RGBA internally. The AE adapter converts ARGB8/16/32f host buffers, carries alpha, restores premultiplication, and preserves source bit depth subject to each format's range. The RGBA engines are deterministic for a given input frame and parameters. Retratone's screen functions are native mathematical reconstructions, not Adobe Photoshop's exact proprietary rasterization/blend stack.
+
+The original SmartFX bounds fix remains: Smart Pre-Render checks out layer 0 using checkout ID 1 and explicitly sets both `result_rect` and `max_result_rect`; Smart Render uses the same checkout ID and checks it in afterward.
