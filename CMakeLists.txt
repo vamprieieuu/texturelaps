@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(TexturelabsDistressorNativeTests LANGUAGES CXX)
+project(TextureLapsNativeTests LANGUAGES CXX)
 
 include(CTest)
 add_library(distressor_engine SHARED plugin/native/distressor_engine.cpp)
