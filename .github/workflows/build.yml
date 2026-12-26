@@ -25,7 +25,7 @@ on:
 
 jobs:
   build:
-    name: Build Windows x64 AEX
+    name: Build
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
