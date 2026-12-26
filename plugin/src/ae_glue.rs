@@ -270,7 +270,7 @@ impl AdobePluginGlobal for Plugin {
         _: &mut ae::Parameters<ParamID>,
     ) -> Result<(), ae::Error> {
         if let ae::Command::About = command {
-            out_data.set_return_msg("Texturelabs Distressor 1.0.7\\rNative After Effects effect");
+            out_data.set_return_msg("Texturelabs Distressor 1.0.7\rNative After Effects effect");
         }
         Ok(())
     }
