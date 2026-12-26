@@ -1,5 +1,6 @@
 use after_effects as ae;
 use std::sync::OnceLock;
+use crate::retratone_presets;
 
 extern "C" {
     fn texturelabs_distressor_set_pattern(index: i32, width: i32, height: i32, pixels: *const u8, length: usize) -> i32;
@@ -180,6 +181,7 @@ fn add_distressor_group(params: &mut ae::Parameters<ParamID>) -> Result<(), ae::
 fn add_retratone_group(params: &mut ae::Parameters<ParamID>) -> Result<(), ae::Error> {
     params.add_group(ParamID::GroupStart(1), ParamID::GroupEnd(1), "Retratone", true, |p| {
         add_checkbox(p, ParamID::Retratone(0), 100, "Enable Retratone", false)?;
+        add_popup(p, ParamID::Retratone(28), 128, "Built-in Preset", &retratone_presets::PRESET_NAMES, 0)?;
         add_popup(p, ParamID::Retratone(1), 101, "Pattern", &RETRO_PATTERNS, 0)?;
         add_popup(p, ParamID::Retratone(2), 102, "Offset Angle", &RETRO_ANGLES, 1)?;
         add_float(p, ParamID::Retratone(3), 103, "Scale", 25.0, 400.0, 75.0, 1)?;
@@ -267,6 +269,12 @@ fn read_retratone(params: &ae::Parameters<ParamID>) -> Result<([f32;37], bool), 
     v[34]=slider(params,ParamID::Retratone(25))?;
     v[35]=slider(params,ParamID::Retratone(26))?;
     v[36]=slider(params,ParamID::Retratone(27))?;
+    // Preset index 0 is Custom. Built-ins replace the complete Retratone
+    // renderer state with the exact decoded v1.0.5 settings tuple.
+    let preset_index = popup(params, ParamID::Retratone(28))? as usize;
+    if preset_index > 0 {
+        v = retratone_presets::decode(preset_index - 1).ok_or(ae::Error::Generic)?;
+    }
     Ok((v,checkbox(params,ParamID::Retratone(0))? >= 0.5))
 }
 

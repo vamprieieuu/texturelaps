@@ -127,3 +127,41 @@ Retratone v1.0.5 is integrated as a second native renderer in the same AEX. It e
 Both colour engines process unpremultiplied float RGBA internally. The AE adapter converts ARGB8/16/32f host buffers, carries alpha, restores premultiplication, and preserves source bit depth subject to each format's range. The RGBA engines are deterministic for a given input frame and parameters. Retratone's screen functions are native mathematical reconstructions, not Adobe Photoshop's exact proprietary rasterization/blend stack.
 
 The original SmartFX bounds fix remains: Smart Pre-Render checks out layer 0 using checkout ID 1 and explicitly sets both `result_rect` and `max_result_rect`; Smart Render uses the same checkout ID and checks it in afterward.
+
+
+## Retratone v1.0.5 — 100 built-in presets
+
+The original Retratone package supplied in the working library contains
+`presets-default.json` with exactly 100 named records. Their original 28-field
+comma-delimited values have been carried into `plugin/src/retratone_presets.rs`
+without regenerating or normalizing the source values. The native popup
+contains Custom followed by those 100 names in the original order; selecting a
+built-in preset replaces the full 37-float renderer state, while Custom uses
+the effect controls directly.
+
+The source's pattern IDs are sparse settings-map identifiers, not the native
+popup positions. The port maps printdots=17, posdots=0, negdots=21, lines=1,
+brokenlines=20, crosslines=16, waves=18, brokenwaves=2, crosswaves=19,
+fandots=3, negfandots=23, nonepattern=4, and nonepatternsmooth=22 to native
+modes 0 through 12. Original angle IDs 9..14 map to the six source angles
+0°, 22.5°, 30°, 45°, 60°, and 90°. Ink enables are stored in source order
+B/C/A/D and remapped to native A/B/C/D; source colors and all four tint
+positions are retained.
+
+The source package's `data-value` metadata confirms pattern-scale factors:
+dots=2.0, lines=1.96, waves=2.7, fan dots=3.4, and no-pattern modes=2.5.
+The native renderer already uses these mode-specific multipliers.
+
+The new automated tests enforce all 100 names are nonempty and unique, every
+record has 28 fields, every record decodes, and the original sparse pattern
+IDs are mapped to the expected native pattern indices.
+
+Parity boundary: the source Photoshop implementation is a multi-layer UXP
+`batchPlay` workflow (separate ink layers, Photoshop halftone/shape layer
+styles, blend-if ranges, rasterization, knockout groups, and image-processing
+steps). The supplied Retratone package does not include its referenced PSD
+pattern folder, and After Effects returns one composited frame from this AEX.
+The native mathematical renderer and presets now reproduce the exposed source
+settings, but pixel-identical Photoshop output and four independently editable
+AE timeline layers are not claimed. Those require source pattern PSDs and
+Photoshop golden renders for side-by-side parity testing.

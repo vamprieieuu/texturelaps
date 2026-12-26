@@ -18,3 +18,18 @@ GitHub Actions builds the Windows x64 `.aex`, publishes one raw `TextureLaps.aex
 The native engine is CPU-based and supports ARGB 8-, 16-, and 32-bpc worlds. RGB/alpha conversion preserves premultiplication, row stride, negative row bytes, non-zero layer origins, and a bounded 4K-sized working frame. Multi-Frame Rendering is not advertised.
 
 This is a native reconstruction, not a pixel-identical Photoshop implementation. Distressor applies PSD-derived textures to RGB and shape alpha; Retratone renders native dot/line/wave screens and plate separations. Final visual comparison inside After Effects 23 against the original Photoshop/UXP versions remains necessary.
+
+
+## Retratone preset library
+
+The Retratone group includes the original 100 built-in v1.0.5 presets in their
+source order, plus a **Custom** option. Choosing a built-in applies its complete
+28-field source settings tuple (pattern, angle, scale, roughness, color mode,
+fade/multiply/contrast, alpha mode, rotation, four ink colors and enables,
+paper color, tint positions, dust, and plate drift). Choosing Custom returns
+control to the individual effect parameters.
+
+The preset records are preserved in `plugin/src/retratone_presets.rs` and
+validated by Rust tests. Source pattern IDs and angle IDs are explicitly mapped
+to the native renderer's display ordering instead of being treated as direct
+popup indexes.
