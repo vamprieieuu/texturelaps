@@ -112,7 +112,7 @@ fn add_float(
     min: f64,
     max: f64,
     default: f64,
-    precision: u8,
+    precision: i16,
 ) -> Result<(), ae::Error> {
     params.add_customized(id, label, ae::FloatSliderDef::setup(|f| {
         f.set_slider_min(min as f32);
@@ -322,7 +322,7 @@ fn to_rgba_frame(input:&ae::Layer,layout:PixelLayout,out_w:usize,out_h:usize)->R
             let Some(r)=read_channel(src,at+bpc,layout) else {break};
             let Some(g)=read_channel(src,at+2*bpc,layout) else {break};
             let Some(b)=read_channel(src,at+3*bpc,layout) else {break};
-            let o=((y+dy0)*out_w+(x+dx0));let base=o*4;
+            let o=(y+dy0)*out_w+(x+dx0);let base=o*4;
             let alpha=a.clamp(0.0,1.0);
             if alpha>1.0e-6 {
                 let ur=r/alpha;let ug=g/alpha;let ub=b/alpha;
