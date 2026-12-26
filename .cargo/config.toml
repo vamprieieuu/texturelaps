@@ -1,0 +1,3 @@
+# Match the VHS.M Windows x64 native build: statically link the MSVC CRT.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
