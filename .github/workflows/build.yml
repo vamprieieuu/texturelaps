@@ -12,6 +12,7 @@ on:
       - 'plugin/**'
       - 'tests/**'
       - 'tools/**'
+      - 'source/Distressor_v1.0.7/**'
       - 'CMakeLists.txt'
       - '.github/workflows/build.yml'
   pull_request:
@@ -21,13 +22,14 @@ on:
       - 'plugin/**'
       - 'tests/**'
       - 'tools/**'
+      - 'source/Distressor_v1.0.7/**'
       - 'CMakeLists.txt'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
 jobs:
   build:
-    name: Build
+    name: Build TextureLaps
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
@@ -49,13 +51,13 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: texturelabs-distressor-windows-x64
+          shared-key: texturelaps-windows-x64
 
       - name: Install PSD verifier dependency
         shell: pwsh
         run: python -m pip install --disable-pip-version-check Pillow
 
-      - name: Verify compact embedded pattern resources
+      - name: Verify compact embedded Distressor pattern resources
         shell: pwsh
         run: python tools/verify_compact_assets.py
 
@@ -79,20 +81,20 @@ jobs:
         shell: pwsh
         run: cargo test --release --target x86_64-pc-windows-msvc --workspace -- --test-threads=1
 
-      - name: Build Texturelabs Distressor AEX
+      - name: Build TextureLaps AEX
         shell: pwsh
-        run: cargo build --release --target x86_64-pc-windows-msvc -p texturelabs-distressor-ae
+        run: cargo build --release --target x86_64-pc-windows-msvc -p texturelaps-ae
 
-      - name: Verify Texturelabs Distressor.aex
+      - name: Verify TextureLaps.aex
         shell: pwsh
         run: |
-          $dll = 'target/x86_64-pc-windows-msvc/release/texturelabs_distressor_ae.dll'
+          $dll = 'target/x86_64-pc-windows-msvc/release/texturelaps_ae.dll'
           if (!(Test-Path $dll)) { throw "Native After Effects binary was not produced: $dll" }
           New-Item -ItemType Directory -Force -Path 'build' | Out-Null
-          $aex = 'build/Texturelabs Distressor.aex'
+          $aex = 'build/TextureLaps.aex'
           Copy-Item $dll $aex -Force
           $file = Get-Item $aex
-          if ($file.Length -lt 1048576) { throw 'AEX is unexpectedly small; embedded pattern resources may be missing.' }
+          if ($file.Length -lt 1048576) { throw 'AEX is unexpectedly small; embedded texture resources may be missing.' }
           if ($file.Length -ge 20MB) { throw "AEX exceeds the 20 MiB delivery limit: $($file.Length) bytes" }
           $bytes = [System.IO.File]::ReadAllBytes($aex)
           if ($bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { throw 'Output is not a valid Windows PE binary.' }
@@ -113,40 +115,36 @@ jobs:
           $exports = (& $dumpbin.FullName /nologo /exports $aex 2>&1 | Out-String)
           if ($exports -notmatch 'EffectMain') { throw 'EffectMain export is missing.' }
           if ($exports -notmatch 'PluginDataEntryFunction2') { throw 'PluginDataEntryFunction2 export is missing.' }
-          Add-Content $env:GITHUB_STEP_SUMMARY '## Build succeeded'
-          Add-Content $env:GITHUB_STEP_SUMMARY '- Output: Texturelabs Distressor.aex'
+          Add-Content $env:GITHUB_STEP_SUMMARY '## TextureLaps build succeeded'
+          Add-Content $env:GITHUB_STEP_SUMMARY '- Output: TextureLaps.aex'
           Add-Content $env:GITHUB_STEP_SUMMARY ("- Size: {0} bytes" -f $file.Length)
           Add-Content $env:GITHUB_STEP_SUMMARY '- Architecture: Windows x64'
+          Add-Content $env:GITHUB_STEP_SUMMARY '- Effect category: TextureLaps'
+          Add-Content $env:GITHUB_STEP_SUMMARY '- Effect groups: Distressor, Retratone'
           Add-Content $env:GITHUB_STEP_SUMMARY '- Adobe exports: EffectMain and PluginDataEntryFunction2'
-          Add-Content $env:GITHUB_STEP_SUMMARY '- Pattern resources: all 31 high-quality compact WebP patterns embedded'
-          Add-Content $env:GITHUB_STEP_SUMMARY '- Size limit: below 20 MiB'
 
-      - name: Publish raw AEX release asset
+      - name: Publish raw TextureLaps AEX release asset
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if (!(Get-Command gh -ErrorAction SilentlyContinue)) { throw 'GitHub CLI is missing on the Windows runner.' }
-          $builtAex = 'build/Texturelabs Distressor.aex'
-          if (!(Test-Path $builtAex)) { throw "AEX is missing: $builtAex" }
-          $aex = 'build/Texturelabs.Distressor.aex'
-          Copy-Item $builtAex $aex -Force
-          $tag = "distressor-v1.0.7-build-$($env:GITHUB_RUN_ID)"
-          $title = "Texturelabs Distressor 1.0.7 - Windows x64 build $($env:GITHUB_RUN_NUMBER)"
-          $notes = 'Standalone native After Effects plug-in for Windows x64. This release contains the raw .aex file only.'
+          $aex = 'build/TextureLaps.aex'
+          if (!(Test-Path $aex)) { throw "AEX is missing: $aex" }
+          $tag = "texturelaps-build-$($env:GITHUB_RUN_ID)"
+          $title = "TextureLaps - Windows x64 build $($env:GITHUB_RUN_NUMBER)"
+          $notes = 'One native Windows x64 After Effects effect containing Distressor and Retratone control groups. This release contains the raw .aex file only.'
           gh release create $tag $aex --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title $title --notes $notes --prerelease
-          if ($LASTEXITCODE -ne 0) { throw 'Failed to publish the standalone AEX release asset.' }
-          $url = "https://github.com/$($env:GITHUB_REPOSITORY)/releases/download/$tag/Texturelabs.Distressor.aex"
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to publish the standalone TextureLaps AEX.' }
+          $url = "https://github.com/$($env:GITHUB_REPOSITORY)/releases/download/$tag/TextureLaps.aex"
           Add-Content $env:GITHUB_STEP_SUMMARY '## Direct AEX download'
-          Add-Content $env:GITHUB_STEP_SUMMARY "[Download Texturelabs Distressor.aex]($url)"
-          Add-Content $env:GITHUB_STEP_SUMMARY ''
-          Add-Content $env:GITHUB_STEP_SUMMARY 'The raw .aex download above is separate from the Actions artifact.'
+          Add-Content $env:GITHUB_STEP_SUMMARY "[Download TextureLaps.aex]($url)"
 
-      - name: Upload AEX to GitHub Actions download button
+      - name: Upload TextureLaps AEX to Actions Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Texturelabs-Distressor-AEX-Windows-x64
-          path: build/Texturelabs.Distressor.aex
+          name: TextureLaps-AE-Windows-x64
+          path: build/TextureLaps.aex
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
