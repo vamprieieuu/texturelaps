@@ -556,7 +556,7 @@ extern "C" int texturelabs_retratone_render_rgba(float* rgba, int width, int hei
                 // Four position stops map the background through D/C/B/A inks.
                 const float tone=1.0f-lum;
                 std::array<float,4> pos=tint;
-                for(int i=0;i<4;++i) pos[static_cast<std::size_t>(i)]/=100.0f;
+                for(int stop=0;stop<4;++stop) pos[static_cast<std::size_t>(stop)]/=100.0f;
                 // Keep source A/B/C/D ordering while sorting stops from dark to light.
                 const float tD=std::min(pos[3],0.999f);
                 const float tC=std::max(tD+0.001f,std::min(pos[2],0.999f));
