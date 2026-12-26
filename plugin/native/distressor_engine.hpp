@@ -21,4 +21,9 @@ TL_EXPORT int texturelabs_distressor_patterns_ready();
 //         inner_distress, inner_edge_size, fade_amount, fade_style, seed.
 TL_EXPORT int texturelabs_distressor_render_alpha(
     float* alpha, int width, int height, const float* params, int frame_index);
+// Full-colour TextureLaps rendering. Frames are packed unpremultiplied RGBA float pixels.
+TL_EXPORT int texturelabs_distressor_render_rgba(
+    float* rgba, int width, int height, const float* params, int frame_index);
+TL_EXPORT int texturelabs_retratone_render_rgba(
+    float* rgba, int width, int height, const float* params, int frame_index);
 }
