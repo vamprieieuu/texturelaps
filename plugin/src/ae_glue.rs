@@ -74,12 +74,15 @@ fn ensure_patterns() -> Result<(), ae::Error> {
 #[derive(Default)]
 struct Plugin {}
 
+#[derive(Default)]
+struct Sequence {}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 enum ParamID {
     Knob(u16),
 }
 
-ae::define_effect!(Plugin, (), ParamID);
+ae::define_effect!(Plugin, Sequence, ParamID);
 
 const PARAMS: [(&str, f64, f64, f64, f64); 10] = [
     ("Distress Style", 0.0, 13.0, 0.0, 1.0),
@@ -250,56 +253,108 @@ fn write_alpha_frame(alpha: &[f32], output: &mut ae::Layer, layout: PixelLayout)
 
 impl AdobePluginGlobal for Plugin {
     fn params_setup(&self, params: &mut ae::Parameters<ParamID>, _: ae::InData, _: ae::OutData) -> Result<(), ae::Error> {
-        for i in 0..PARAMS.len() { add_param(params,i)?; }
+        for i in 0..PARAMS.len() {
+            add_param(params, i)?;
+        }
         Ok(())
     }
 
-    fn handle_command(&mut self, command: ae::Command, in_data: ae::InData,
-                      mut out_data: ae::OutData, params: &mut ae::Parameters<ParamID>) -> Result<(), ae::Error> {
+    fn handle_command(
+        &mut self,
+        command: ae::Command,
+        _: ae::InData,
+        mut out_data: ae::OutData,
+        _: &mut ae::Parameters<ParamID>,
+    ) -> Result<(), ae::Error> {
+        if let ae::Command::About = command {
+            out_data.set_return_msg("Texturelabs Distressor 1.0.7\\rNative After Effects effect");
+        }
+        Ok(())
+    }
+}
+
+// Match VHS.M's lifecycle model: a real per-effect sequence object provides a
+// safe classic Render fallback, while SmartRender remains the primary path.
+// Multi-Frame Rendering is deliberately not advertised by this plug-in.
+impl AdobePluginInstance for Sequence {
+    fn flatten(&self) -> Result<(u16, Vec<u8>), ae::Error> {
+        Ok((1, Vec::new()))
+    }
+
+    fn unflatten(_version: u16, _bytes: &[u8]) -> Result<Self, ae::Error> {
+        Ok(Self::default())
+    }
+
+    fn render(
+        &self,
+        _: &mut PluginState<'_, '_, '_, '_>,
+        input: &ae::Layer,
+        output: &mut ae::Layer,
+    ) -> Result<(), ae::Error> {
+        output.copy_from(input, None, None)
+    }
+
+    fn handle_command(
+        &mut self,
+        plugin: &mut PluginState<'_, '_, '_, '_>,
+        command: ae::Command,
+    ) -> Result<(), ae::Error> {
         match command {
-            ae::Command::About => {
-                out_data.set_return_msg("Texturelabs Distressor 1.0.7\rNative After Effects effect");
-            }
             ae::Command::SmartRender { extra } => {
                 ensure_patterns()?;
-                let callbacks=extra.callbacks();
-                let input=callbacks.checkout_layer_pixels(0)?;
-                let output=callbacks.checkout_output();
-                let result=(|| -> Result<(),ae::Error> {
-                    match (input,output) {
-                        (Some(input),Ok(Some(mut output))) => {
-                            let inf=input.pixel_format()?; let outf=output.pixel_format()?;
-                            if inf!=outf { return Err(ae::Error::BadCallbackParameter); }
-                            let layout = pixel_layout(inf)?;
-                            let values = read_params(params)?;
+                let callbacks = extra.callbacks();
+                let input = callbacks.checkout_layer_pixels(0)?;
+                let output = callbacks.checkout_output();
+                let result = (|| -> Result<(), ae::Error> {
+                    match (input, output) {
+                        (Some(input), Ok(Some(mut output))) => {
+                            let input_format = input.pixel_format()?;
+                            let output_format = output.pixel_format()?;
+                            if input_format != output_format {
+                                return Err(ae::Error::BadCallbackParameter);
+                            }
+                            let layout = pixel_layout(input_format)?;
+                            let values = read_params(plugin.params)?;
                             let w = output.width();
                             let h = output.height();
-                            if w <= 0 || h <= 0 { return Ok(()); }
-                            let pixels = (w as usize).checked_mul(h as usize).ok_or(ae::Error::Generic)?;
+                            if w == 0 || h == 0 {
+                                return Ok(());
+                            }
+                            let pixels = w.checked_mul(h).ok_or(ae::Error::Generic)?;
                             if pixels > MAX_RENDER_PIXELS || w > i32::MAX as usize || h > i32::MAX as usize {
                                 return Err(ae::Error::Generic);
                             }
 
-                            // Initialise every output channel from the input and then
-                            // overwrite alpha only. This keeps RGB/HDR samples exact.
+                            // Preserve the entire input frame (including RGB/HDR)
+                            // before changing only the alpha samples.
                             output.copy_from(&input, None, None)?;
                             let mut alpha = to_alpha_frame(&input, layout, w, h)?;
-                            let frame = in_data.current_time().max(0);
+                            let frame_time = plugin.in_data.current_time().max(0);
+                            let frame = frame_time.min(i32::MAX as i64) as i32;
                             let status = unsafe {
                                 texturelabs_distressor_render_alpha(
-                                    alpha.as_mut_ptr(), w as i32, h as i32, values.as_ptr(), frame as i32,
+                                    alpha.as_mut_ptr(),
+                                    w as i32,
+                                    h as i32,
+                                    values.as_ptr(),
+                                    frame,
                                 )
                             };
-                            if status == 0 { return Err(ae::Error::Generic); }
+                            if status == 0 {
+                                return Err(ae::Error::Generic);
+                            }
                             write_alpha_frame(&alpha, &mut output, layout)?;
                             Ok(())
                         }
-                        (_,Ok(None)) | (None,Ok(Some(_))) => Ok(()),
-                        (_,Err(e)) => Err(e),
+                        (_, Ok(None)) | (None, Ok(Some(_))) => Ok(()),
+                        (_, Err(error)) => Err(error),
                     }
                 })();
-                let checkin=callbacks.checkin_layer_pixels(0);
-                result?; checkin?;
+                // Match the VHS.M checkout/checkin discipline: always check in
+                // after a successful checkout, even when processing returns an error.
+                let checkin = callbacks.checkin_layer_pixels(0);
+                result?;
+                checkin?;
             }
             _ => {}
         }
