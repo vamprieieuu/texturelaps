@@ -511,10 +511,6 @@ extern "C" int texturelabs_retratone_render_rgba(float* rgba, int width, int hei
         if(!rgba||!p||width<=0||height<=0) return 0;
         const std::size_t count=static_cast<std::size_t>(width)*static_cast<std::size_t>(height);
         if(count>10u*1024u*1024u||count>std::numeric_limits<std::size_t>::max()/4u) return 0;
-        // Serialized v1.0.5 setting order recovered from Retratone's encodeSettings schema:
-        // pattern, angle, scale, roughness, brightness, ink style, fade, multiply,
-        // contrast, alpha mode, rotation, visibility, A/B/C/BG colours, active B/C,
-        // tint A/B/C, active A, D colour, tint D, opaque base, active D, drift, dust.
         const int pattern=std::clamp(static_cast<int>(std::lround(p[0])),0,12);
         const int angleIndex=std::clamp(static_cast<int>(std::lround(p[1])),0,5);
         constexpr float angles[6]={0.0f,22.5f,30.0f,45.0f,60.0f,90.0f};
@@ -527,26 +523,17 @@ extern "C" int texturelabs_retratone_render_rgba(float* rgba, int width, int hei
         const float contrast=std::clamp(p[8],-50.0f,50.0f)/100.0f;
         const int alphaMode=std::clamp(static_cast<int>(std::lround(p[9])),0,2);
         const float rotation=std::clamp(p[10],-360.0f,360.0f);
-        const std::array<TLColor,4> inks{{
-            {tl_clamp(p[12]),tl_clamp(p[12]+0.0f),tl_clamp(p[12]+0.0f)},
-            {tl_clamp(p[13]),tl_clamp(p[13]+0.0f),tl_clamp(p[13]+0.0f)},
-            {tl_clamp(p[14]),tl_clamp(p[14]+0.0f),tl_clamp(p[14]+0.0f)},
-            {tl_clamp(p[22]),tl_clamp(p[22]+0.0f),tl_clamp(p[22]+0.0f)}
-        }};
-        // AE passes the normalized RGB channels separately after this schema adapter:
-        // the packed scalar assignments above are replaced by the explicit colour
-        // components at p[12..23] below (RGB triplets in the native ABI).
-        const TLColor bg{tl_clamp(p[15]),tl_clamp(p[15]+0.0f),tl_clamp(p[15]+0.0f)};
-        const std::array<bool,4> active{{p[21]>=0.5f,p[16]>=0.5f,p[17]>=0.5f,p[25]>=0.5f}};
-        const std::array<float,4> tint{{
-            std::clamp(p[18],0.0f,100.0f),
-            std::clamp(p[19],0.0f,100.0f),
-            std::clamp(p[20],0.0f,100.0f),
-            std::clamp(p[23],0.0f,100.0f)
-        }};
-        const bool opaqueBase=p[24]>=0.5f;
-        const float drift=std::clamp(p[26],0.0f,100.0f)/100.0f;
-        const float dust=std::clamp(p[27],0.0f,100.0f)/100.0f;
+        const float dust=std::clamp(p[11],0.0f,100.0f)/100.0f;
+        const float drift=std::clamp(p[12],0.0f,100.0f)/100.0f;
+        const bool opaqueBase=p[13]>=0.5f;
+        const std::array<TLColor,4> inks{{{tl_clamp(p[14]),tl_clamp(p[15]),tl_clamp(p[16])},
+            {tl_clamp(p[17]),tl_clamp(p[18]),tl_clamp(p[19])},{tl_clamp(p[20]),tl_clamp(p[21]),tl_clamp(p[22])},
+            {tl_clamp(p[23]),tl_clamp(p[24]),tl_clamp(p[25])}}};
+        const TLColor bg{tl_clamp(p[26]),tl_clamp(p[27]),tl_clamp(p[28])};
+        std::array<bool,4> active{{p[29]>=0.5f,p[30]>=0.5f,p[31]>=0.5f,p[32]>=0.5f}};
+        std::array<float,4> tint{{std::clamp(p[33],0.0f,100.0f),std::clamp(p[34],0.0f,100.0f),
+            std::clamp(p[35],0.0f,100.0f),std::clamp(p[36],0.0f,100.0f)}};
+        if(!active[0]&&!active[1]&&!active[2]&&!active[3]) active[0]=true;
         const float cell=std::clamp(scale/10.0f,2.0f,42.0f);
         const float inkOpacity=0.22f+0.76f*multiply;
         const float fadeOpacity=0.35f+0.65f*fade;
@@ -566,42 +553,36 @@ extern "C" int texturelabs_retratone_render_rgba(float* rgba, int width, int hei
             const float lum=tl_clamp(tl_luma(src));
             TLColor out=opaqueBase?bg:src;
             if(inkStyle==1) {
-                // Tint uses the four user-defined stop positions. Inactive ink
-                // colours are skipped rather than silently contributing to the blend.
+                // Retratone Tint mode uses four independent A/B/C/D ink toggles
+                // and their ordered threshold sliders, over the configured paper colour.
                 const float tone=1.0f-lum;
-                std::array<std::pair<float,TLColor>,4> stops{{
-                    {tint[0]/100.0f,inks[0]}, {tint[1]/100.0f,inks[1]},
-                    {tint[2]/100.0f,inks[2]}, {tint[3]/100.0f,inks[3]}
-                }};
                 std::array<int,4> order{{0,1,2,3}};
-                std::sort(order.begin(),order.end(),[&](int lhs,int rhs){
-                    return stops[static_cast<std::size_t>(lhs)].first < stops[static_cast<std::size_t>(rhs)].first;
+                std::sort(order.begin(),order.end(),[&](int lhs,int rhs) {
+                    return tint[static_cast<std::size_t>(lhs)] < tint[static_cast<std::size_t>(rhs)];
                 });
-                float previousPos=0.0f;
-                TLColor previousColor=bg;
+                TLColor previous=bg;
+                float previousStop=0.0f;
                 TLColor target=bg;
-                bool found=false;
-                for(int idx:order) {
-                    const std::size_t si=static_cast<std::size_t>(idx);
-                    if(!active[si]) continue;
-                    const float stop=std::clamp(stops[si].first,0.001f,0.999f);
-                    if(tone<=stop) {
-                        const float t=tl_clamp((tone-previousPos)/std::max(0.001f,stop-previousPos));
-                        target=tl_mix(previousColor,stops[si].second,t);
-                        found=true;
+                bool hasStop=false;
+                for (int plate : order) {
+                    const std::size_t pi=static_cast<std::size_t>(plate);
+                    if (!active[pi]) continue;
+                    const float stop=std::clamp(tint[pi]/100.0f,0.001f,0.999f);
+                    if (tone<=stop) {
+                        const float blend=tl_clamp((tone-previousStop)/std::max(0.001f,stop-previousStop));
+                        target=tl_mix(previous,inks[pi],blend);
+                        hasStop=true;
                         break;
                     }
-                    previousPos=stop;
-                    previousColor=stops[si].second;
+                    previous=inks[pi];
+                    previousStop=stop;
                 }
-                if(!found) target=previousColor;
+                if (!hasStop && previousStop>0.0f) target=previous;
                 const float screen=tl_pattern_test(pattern,static_cast<float>(x),static_cast<float>(y),tone,cell,angle,rough,frame_index,0);
                 out=tl_mix(out,target,tl_clamp(0.15f+0.85f*screen)*fadeOpacity);
             } else {
-                // Color Match mode: four source separations drive four ink plates.
-                const std::array<float,4> coverage{{
-                    1.0f-src.r,1.0f-src.g,1.0f-src.b,1.0f-std::max({src.r,src.g,src.b})
-                }};
+                // Color Match mode: four separations drive four individually angled ink plates.
+                const std::array<float,4> coverage{{1.0f-src.r,1.0f-src.g,1.0f-src.b,1.0f-std::max({src.r,src.g,src.b})}};
                 for(int plate=0;plate<4;++plate) {
                     if(!active[static_cast<std::size_t>(plate)]) continue;
                     const float driftX=drift*cell*static_cast<float>(plate*2-3);
