@@ -1,8 +1,8 @@
 [package]
-name = "texturelabs-distressor-ae"
+name = "texturelaps-ae"
 version = "0.1.0"
 edition = "2021"
-description = "Native After Effects port of Texturelabs Distressor"
+description = "TextureLaps native After Effects texture engines"
 license = "UNLICENSED"
 publish = false
 build = "build.rs"
