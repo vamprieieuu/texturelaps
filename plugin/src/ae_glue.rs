@@ -158,6 +158,7 @@ fn pixel_layout(f: ae::PixelFormat) -> Result<PixelLayout, ae::Error> {
     }
 }
 
+const INPUT_CHECKOUT_ID: u32 = 1; // Positive, stable SmartFX checkout ID shared by Pre-Render and Smart Render.
 const MAX_RENDER_PIXELS: usize = 10 * 1024 * 1024; // 4K UHD fits; pathological frames are rejected before allocation.
 
 fn row_start(layer: &ae::Layer, y: usize) -> Option<usize> {
@@ -303,10 +304,38 @@ impl AdobePluginInstance for Sequence {
         command: ae::Command,
     ) -> Result<(), ae::Error> {
         match command {
+            ae::Command::SmartPreRender { mut extra } => {
+                // SmartFX requires both output rectangles to be initialized on every
+                // PF_Cmd_SMART_PRE_RENDER call. This effect does not expand or move
+                // pixels, so the correct bounds are exactly the checked-out source bounds.
+                let mut request = extra.output_request();
+                request.channel_mask = ae::sys::PF_ChannelMask_ARGB as _;
+                let callbacks = extra.callbacks();
+                let input = callbacks.checkout_layer(
+                    0,
+                    INPUT_CHECKOUT_ID as i32,
+                    &request,
+                    plugin.in_data.current_time(),
+                    plugin.in_data.time_step(),
+                    plugin.in_data.time_scale(),
+                )?;
+
+                extra.set_result_rect(input.result_rect.into());
+                extra.set_max_result_rect(input.max_result_rect.into());
+
+                // The output is not guaranteed opaque; never advertise the solid optimization.
+                unsafe {
+                    let output = extra.as_mut().output;
+                    if output.is_null() {
+                        return Err(ae::Error::BadCallbackParameter);
+                    }
+                    (*output).solid = 0;
+                }
+            }
             ae::Command::SmartRender { extra } => {
                 ensure_patterns()?;
                 let callbacks = extra.callbacks();
-                let input = callbacks.checkout_layer_pixels(0)?;
+                let input = callbacks.checkout_layer_pixels(INPUT_CHECKOUT_ID)?;
                 let output = callbacks.checkout_output();
                 let result = (|| -> Result<(), ae::Error> {
                     match (input, output) {
@@ -354,7 +383,7 @@ impl AdobePluginInstance for Sequence {
                 })();
                 // Match the VHS.M checkout/checkin discipline: always check in
                 // after a successful checkout, even when processing returns an error.
-                let checkin = callbacks.checkin_layer_pixels(0);
+                let checkin = callbacks.checkin_layer_pixels(INPUT_CHECKOUT_ID);
                 result?;
                 checkin?;
             }
