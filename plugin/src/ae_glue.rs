@@ -356,7 +356,7 @@ fn write_rgba_frame(frame:&RgbaFrame,output:&mut ae::Layer,layout:PixelLayout)->
     Ok(())
 }
 
-impl ae::AdobePluginGlobal for Plugin {
+impl AdobePluginGlobal for Plugin {
     fn params_setup(&self,params:&mut ae::Parameters<ParamID>,_:ae::InData,_:ae::OutData)->Result<(),ae::Error> {
         add_distressor_group(params)?;
         add_retratone_group(params)?;
@@ -368,11 +368,11 @@ impl ae::AdobePluginGlobal for Plugin {
     }
 }
 
-impl ae::AdobePluginInstance for Sequence {
+impl AdobePluginInstance for Sequence {
     fn flatten(&self)->Result<(u16,Vec<u8>),ae::Error>{Ok((1,Vec::new()))}
     fn unflatten(_:u16,_:&[u8])->Result<Self,ae::Error>{Ok(Self::default())}
-    fn render(&self,_:&mut ae::PluginState<'_,'_,'_,'_>,input:&ae::Layer,output:&mut ae::Layer)->Result<(),ae::Error>{output.copy_from(input,None,None)}
-    fn handle_command(&mut self,plugin:&mut ae::PluginState<'_,'_,'_,'_>,command:ae::Command)->Result<(),ae::Error>{
+    fn render(&self,_:&mut PluginState<'_,'_,'_,'_>,input:&ae::Layer,output:&mut ae::Layer)->Result<(),ae::Error>{output.copy_from(input,None,None)}
+    fn handle_command(&mut self,plugin:&mut PluginState<'_,'_,'_,'_>,command:ae::Command)->Result<(),ae::Error>{
         match command {
             ae::Command::SmartPreRender{mut extra}=>{
                 // Every Smart Pre-Render response must explicitly set both rectangles.
