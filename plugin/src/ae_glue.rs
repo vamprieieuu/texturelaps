@@ -75,7 +75,10 @@ fn ensure_patterns() -> Result<(), ae::Error> {
 struct Plugin {}
 
 #[derive(Default)]
-struct Sequence {}
+struct Sequence {
+    // The after-effects macro requires a non-zero-sized sequence type.
+    _reserved: u8,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 enum ParamID {
