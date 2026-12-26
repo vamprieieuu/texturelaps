@@ -534,7 +534,9 @@ extern "C" int texturelabs_retratone_render_rgba(float* rgba, int width, int hei
         std::array<float,4> tint{{std::clamp(p[33],0.0f,100.0f),std::clamp(p[34],0.0f,100.0f),
             std::clamp(p[35],0.0f,100.0f),std::clamp(p[36],0.0f,100.0f)}};
         if(!active[0]&&!active[1]&&!active[2]&&!active[3]) active[0]=true;
-        const float cell=std::clamp(scale/10.0f,2.0f,42.0f);
+        // Retratone's original pattern metadata assigns distinct pattern scale multipliers.
+        constexpr float patternScale[13]={2.0f,2.0f,2.0f,1.96f,1.96f,1.96f,2.7f,2.7f,2.7f,3.4f,3.4f,2.5f,2.5f};
+        const float cell=std::clamp(scale/10.0f*patternScale[pattern],2.0f,42.0f);
         const float inkOpacity=0.22f+0.76f*multiply;
         const float fadeOpacity=0.35f+0.65f*fade;
         const float angle=angles[angleIndex]+rotation;
