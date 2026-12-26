@@ -19,8 +19,8 @@ fn main() {
         use pipl::*;
         pipl::plugin_build(vec![
             Property::Kind(PIPLType::AEEffect),
-            Property::Name("Texturelabs Distressor"),
-            Property::Category("Texturelabs"),
+            Property::Name("TextureLaps"),
+            Property::Category("TextureLaps"),
             Property::CodeWin64X86("EffectMain"),
             Property::AE_PiPL_Version { major: 2, minor: 0 },
             Property::AE_Effect_Spec_Version { major: 13, minor: 28 },
