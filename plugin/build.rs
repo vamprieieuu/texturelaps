@@ -30,8 +30,7 @@ fn main() {
             Property::AE_Effect_Global_OutFlags_2(
                 OutFlags2::SupportsSmartRender |
                 OutFlags2::FloatColorAware |
-                OutFlags2::AutomaticWideTimeInput |
-                OutFlags2::SupportsThreadedRendering
+                OutFlags2::AutomaticWideTimeInput
             ),
             Property::AE_Effect_Match_Name("Texturelabs Distressor"),
             Property::AE_Reserved_Info(0),
