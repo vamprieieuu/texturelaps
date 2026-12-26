@@ -71,6 +71,7 @@ fn ensure_patterns() -> Result<(), ae::Error> {
     result.as_ref().map(|_| ()).map_err(|_| ae::Error::Generic)
 }
 
+#[derive(Default)]
 struct Plugin {}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
