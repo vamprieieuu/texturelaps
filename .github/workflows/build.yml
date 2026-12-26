@@ -140,4 +140,13 @@ jobs:
           Add-Content $env:GITHUB_STEP_SUMMARY '## Direct AEX download'
           Add-Content $env:GITHUB_STEP_SUMMARY "[Download Texturelabs Distressor.aex]($url)"
           Add-Content $env:GITHUB_STEP_SUMMARY ''
-          Add-Content $env:GITHUB_STEP_SUMMARY 'Published one uncompressed .aex asset; no ZIP artifact is created.'
+          Add-Content $env:GITHUB_STEP_SUMMARY 'The raw .aex download above is separate from the Actions artifact.'
+
+      - name: Upload AEX to GitHub Actions download button
+        uses: actions/upload-artifact@v4
+        with:
+          name: Texturelabs-Distressor-AEX-Windows-x64
+          path: build/Texturelabs.Distressor.aex
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
