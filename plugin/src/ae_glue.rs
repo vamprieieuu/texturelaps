@@ -247,7 +247,7 @@ fn write_alpha_frame(alpha: &[f32], output: &mut ae::Layer, layout: PixelLayout)
     Ok(())
 }
 
-impl ae::AdobePluginGlobal for Plugin {
+impl AdobePluginGlobal for Plugin {
     fn params_setup(&self, params: &mut ae::Parameters<ParamID>, _: ae::InData, _: ae::OutData) -> Result<(), ae::Error> {
         for i in 0..PARAMS.len() { add_param(params,i)?; }
         Ok(())
