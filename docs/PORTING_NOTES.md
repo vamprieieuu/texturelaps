@@ -47,7 +47,8 @@ The seed table, style-specific inner thresholds, shape amount, midpoints, misfir
 
 ## Native adapter safety
 
-- Smart Render checks out the source pixels and output world, validates pixel formats, checks the layer buffers and checks pixels back in on all paths.
+- Smart Pre-Render now checks out input layer index 0 with positive checkout ID 1, requests ARGB, and explicitly initializes both `result_rect` and `max_result_rect` from the source `PF_CheckoutResult`. The effect does not expand pixels, so it inherits the source bounds and leaves `solid` false.
+- Smart Render uses the same checkout ID 1 for `checkout_layer_pixels` and `checkin_layer_pixels`, validates pixel formats, checks the layer buffers and checks pixels back in on all paths.
 - The engine works on a float alpha plane. The adapter copies the source layer into the output first and writes back only alpha. This preserves original RGB/HDR samples and avoids reducing 16/32-bpc alpha to 8-bit.
 - ARGB 8-, 16- and 32-bpc source formats are supported by explicit alpha conversion; non-finite float alpha is sanitized. PSD pattern textures remain 8-bit because that is the original resource format.
 - Row stride, negative row bytes, origin offsets, dimension multiplication and maximum frame allocations are bounded to 10,485,760 pixels (enough for 3840×2160 UHD) to avoid pathological memory use on low-memory systems.
@@ -58,6 +59,7 @@ The seed table, style-specific inner thresholds, shape amount, midpoints, misfir
 The native adapter now follows the same plug-in lifecycle shape as VHS.M:
 
 - The effect macro uses Plugin + Sequence + ParamID with a real, non-zero-sized sequence type rather than the unit type.
+- The initial comparison against VHS.M exposed an important omission in both adapters: their SmartFX command handlers handled `SmartRender` but not `SmartPreRender`. Texturelabs now fills the required output rectangles and performs the matching input checkout rather than inheriting that omission.
 - Sequence::render is the safe classic Render fallback and copies the input layer to the output.
 - Sequence::handle_command owns SmartRender: checkout input, checkout output, validate pixel formats, copy the input frame, process alpha, then check input pixels back in even if processing returns an error.
 - Global setup owns parameter construction and the About message. The pinned after-effects revision is 0e0b197, with bundled bindings and the same PiPL build mechanism used by VHS.M.
