@@ -100,6 +100,19 @@ int main() {
     }
     assert(retroChanged>static_cast<std::size_t>(w*h/4));
 
+    // Tint mode must honor the four independent ink toggles and thresholds.
+    auto tintAll=retro;
+    tintAll[5]=1.0f; // Tint
+    auto tintResult=rgbaOriginal;
+    assert(texturelabs_retratone_render_rgba(tintResult.data(),w,h,tintAll.data(),23)==1);
+    auto tintOnlyA=tintAll;
+    tintOnlyA[30]=0.0f;
+    tintOnlyA[31]=0.0f;
+    tintOnlyA[32]=0.0f;
+    auto tintAResult=rgbaOriginal;
+    assert(texturelabs_retratone_render_rgba(tintAResult.data(),w,h,tintOnlyA.data(),23)==1);
+    assert(tintResult!=tintAResult, "Tint mode must respect A/B/C/D enable toggles");
+
     std::cout << "TextureLaps full-colour Distressor and Retratone tests passed.\n";
     return 0;
 }
