@@ -53,15 +53,43 @@ The seed table, style-specific inner thresholds, shape amount, midpoints, misfir
 - Row stride, negative row bytes, origin offsets, dimension multiplication and maximum frame allocations are bounded to 10,485,760 pixels (enough for 3840×2160 UHD) to avoid pathological memory use on low-memory systems.
 - Native C++ catches exceptions at the exported C ABI boundary. Embedded patterns become immutable after initialization.
 
-## Known gaps before an AEX can be called complete
+## After Effects adapter audit against VHS.M
 
-- The Adobe Rust adapter still needs a Windows x64 CI compile and PE/export validation. The CMake DLL test validates the C ABI on the current host, not the Adobe SDK adapter.
-- The plugin must be installed and smoke-tested in After Effects 23 (the intended host target).
-- The Photoshop-to-native parity suite does not yet exist. Reference renders must cover all 14 Distress Styles, all 5 Fade Styles, default values, control extremes, transparency edges, rotated/non-uniform Smart Objects, masks, and representative 8/16/32-bpc documents.
-- Current C++ maths is an approximation of the original Photoshop layer stack. In particular, exact Hard Mix/Blend Range compositing, Photoshop's Gradient Shape Burst, layer-style choke/blur kernels, rasterization/interpolation and layer-group merge order remain to be validated and refined from reference outputs.
+The native adapter now follows the same plug-in lifecycle shape as VHS.M:
 
-Do not describe the current implementation as 100% visually identical until those tests pass.
+- The effect macro uses Plugin + Sequence + ParamID with a real, non-zero-sized sequence type rather than the unit type.
+- Sequence::render is the safe classic Render fallback and copies the input layer to the output.
+- Sequence::handle_command owns SmartRender: checkout input, checkout output, validate pixel formats, copy the input frame, process alpha, then check input pixels back in even if processing returns an error.
+- Global setup owns parameter construction and the About message. The pinned after-effects revision is 0e0b197, with bundled bindings and the same PiPL build mechanism used by VHS.M.
+- ARGB 8/16/32f formats are handled explicitly. RGB samples are copied unchanged; only alpha is transformed. Negative rowbytes, row stride and per-row buffer bounds are checked.
+- Threaded rendering / Multi-Frame Rendering is deliberately not advertised. The adapter has not been validated under AE concurrent render scheduling, so claiming thread-safe MFR would be unsafe.
 
+Windows x64 CI validation completed on 2026-12-26:
+- GitHub Actions run 51970813029 (Build, conclusion success).
+- CMake native engine build, smoke test, all 31 embedded-pattern checks and 70 Style/Fade combinations passed.
+- Rust workspace tests passed.
+- The resulting PE is x64 and exports EffectMain and PluginDataEntryFunction2.
+- The single raw Release asset is Texturelabs.Distressor.aex (16,914,432 bytes; SHA-256 91e4f791d66b6351bbe0cd2b0c67d04c67e5cde64388ad6ca2b94c4c44633f44).
+
+This validates compilation and the tested engine paths. It is not an After Effects host launch test. The plug-in has not yet been loaded in AE 23 on a real host.
+
+## Resource fidelity audit
+
+The repository currently embeds 31 compact WebP pattern channels. They are not byte-identical to the original PSD resources: the WebP images are downscaled to 70% linear dimensions and encoded with lossy compression. The repository does not currently track the original PSD files or the 31 lossless PNG channel extracts.
+
+The extracted PNGs are preserved separately in the prepared lossless pattern bundle. Their manifest carries source PSD names, Photoshop resource names/GUIDs, dimensions and channel hashes. Replacing compact WebP with those PNGs would make the embedded pattern pixels exact, but would increase the AEX size and still would not make the rendering algorithm itself pixel-identical to Photoshop.
+
+## Known parity and host-test gaps
+
+- No Photoshop-generated golden render set exists yet. To prove parity, capture reference outputs from the original Distressor v1.0.7 for all 14 Styles x 5 Fade Styles, default and boundary values, transparency edges, scale/rotation, masks, and 8/16/32-bpc documents.
+- Shape Choker is not parity-complete. The native output is finally multiplied by the original alpha, and zero-alpha source pixels are cleared in the inner pass. Consequently, negative Choker cannot create opaque pixels outside the original silhouette, unlike an expanding choke operation.
+- Hard Mix is currently calculated into a local value and then discarded. It does not participate in the output mask. The original Photoshop Pattern Fill uses Hard Mix plus Blend Range.
+- Shape Melt currently uses a box-blur approximation, not the original pair of zero-distance drop-shadow layers and their rasterize/transform sequence.
+- misfire is approximated by a secondary texture sample/attenuation rather than duplicating, rotating and merging the distress layer.
+- Fade uses interpolated scalar attenuation. It does not yet reproduce the original Normal/Darken/Multiply pattern layer, Blend Range, and 50% white 5-pixel Inner Glow exactly.
+- Photoshop Shape Burst gradient, layer-style choke/blur kernels, rasterization/interpolation, Smart Object transforms and group merge order still need to be reproduced and compared against golden renders.
+
+Do not describe the current implementation as 100% visually identical until those gaps are resolved and the parity suite passes.
 ## Exact style metadata recovered from the source table
 
 The following fields are copied from the JavaScript style records. `outer` and `inner` are indices in the 31-resource manifest order used by `distressor_engine.cpp`.
